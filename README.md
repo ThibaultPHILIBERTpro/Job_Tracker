@@ -1,11 +1,11 @@
 # Job Tracker : Application Desktop de Suivi de Candidatures
 
-`v1.1 - En développement` · `Python 3.13` · `SQLite3` · `CustomTkinter`
+`v1.2 - En développement` · `Python 3.13` · `SQLite3` · `CustomTkinter`
 
 ## Objectif du Projet
 Concevoir un outil local et autonome pour centraliser, piloter et analyser une recherche d'emploi. L'application remplace le traditionnel tableau Excel manuel par une base de données relationnelle SQLite couplée à une interface graphique moderne et des alertes automatiques de relance.
 
-## Fonctionnalités actuelles (v1.1)
+## Fonctionnalités actuelles (v1.2)
 * **Tableau de bord & KPIs en temps réel :** Suivi des candidatures du jour, détection automatique des relances urgentes (J+15), relances à venir (< 3 jours) et processus d'entretiens actifs.
 * **Base de données SQLite évolutive :** Initialisation automatique et gestion dynamique des migrations de schéma (`PRAGMA table_info` + `ALTER TABLE`) sans perte de données.
 * **Mode Rapide (Web Scraping — *Bêta*) :** Pré-remplissage du titre et détection de la plateforme (LinkedIn, APEC, WTTJ, France Travail) depuis l'URL de l'offre en arrière-plan (`threading`).
@@ -30,7 +30,11 @@ Concevoir un outil local et autonome pour centraliser, piloter et analyser une r
 ### v1.2: Gestion Avancée des Relances & Réseau (LinkedIn)
 - [X] Option par annonce pour désactiver les relances ou personnaliser le délai de relance.
 - [X] Nouveau statut *"Relance impossible / contact introuvable"* avec bascule automatique en *"Sans réponse"* après 1 mois et demi d'inactivité.
-- [ ] Module **Approche Réseau (LinkedIn)** : fenêtre dédiée lors d'une demande de connexion (profil du contact, message préparé) + nouvel indicateur jaune sur le Dashboard pour vérifier les demandes acceptées.
+- [X] Module **Approche Réseau (LinkedIn)** : fenêtre dédiée lors d'une demande de connexion (profil du contact, message préparé) + nouvel indicateur jaune sur le Dashboard pour vérifier les demandes acceptées.
+
+### v1.3 — Multi-contacts & Dashboard interactif
+- [ ] **Multi-contacts LinkedIn (relation 1-N)** : bouton `+` pour ajouter plusieurs interlocuteurs par offre (Nom/Prénom, URL LinkedIn, message dédié).
+- [ ] **Cartes KPI cliquables** : clic sur une carte du Dashboard ouvrant une fenêtre pré-filtrée avec uniquement les candidatures concernées par cet indicateur.
 
 ### v2.0: Refonte Architecture, Paramètres & Scraping
 - [ ] Refactorisation complète en architecture modulaire (séparation UI / Base de données / Scraping).

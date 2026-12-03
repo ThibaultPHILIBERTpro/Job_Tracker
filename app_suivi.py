@@ -51,7 +51,11 @@ class JobTrackerApp(ctk.CTk):
             "date_entretien_3": "TEXT", "details_entretien_3": "TEXT",
             "cv_envoye": "TEXT",
             "relance_active": "INTEGER",
-            "delai_relance": "INTEGER"
+            "delai_relance": "INTEGER",
+            "linkedin_url": "TEXT",
+            "linkedin_message": "TEXT",
+            "date_linkedin": "TEXT",
+            "delai_linkedin": "INTEGER"
         }
         for col_name, col_type in colonnes_a_verifier.items():
             if col_name not in colonnes_existantes:
@@ -65,6 +69,18 @@ class JobTrackerApp(ctk.CTk):
         # Bascule automatique en "Sans réponse" après 45 jours pour les relances impossibles
         date_limite = (datetime.now() - timedelta(days=45)).strftime("%Y-%m-%d")
         c.execute("UPDATE candidatures SET statut = 'Sans réponse' WHERE statut = 'Relance impossible' AND date_candidature <= ?", (date_limite,))
+        
+        # Bascule automatique en "Sans réponse" pour les demandes LinkedIn expirées (30j par défaut)
+        c.execute("SELECT id, date_linkedin, delai_linkedin FROM candidatures WHERE statut = 'Attente LinkedIn'")
+        aujourdhui_dt = datetime.now().date()
+        for li_id, d_li, delai_li in c.fetchall():
+            if d_li:
+                try:
+                    delai_jours = delai_li if delai_li else 30
+                    if (datetime.strptime(d_li, "%Y-%m-%d").date() + timedelta(days=delai_jours)) <= aujourdhui_dt:
+                        c.execute("UPDATE candidatures SET statut = 'Sans réponse' WHERE id = ?", (li_id,))
+                except ValueError:
+                    pass
         conn.commit()
         conn.close()
 
@@ -88,6 +104,7 @@ class JobTrackerApp(ctk.CTk):
         self.kpi_urgentes = self.create_kpi_card(self.cards_frame, "Relances\nà faire", "0", "#C0392B", 1)
         self.kpi_bientot = self.create_kpi_card(self.cards_frame, "Relances\n(< 3 jours)", "0", "#E67E22", 2)
         self.kpi_entretiens = self.create_kpi_card(self.cards_frame, "Processus\nen cours", "0", "#27AE60", 3)
+        self.kpi_linkedin = self.create_kpi_card(self.cards_frame, "LinkedIn\nà vérifier", "0", "#D4AC0D", 4)
 
         # ================= ONGLET 2 : AUTO =================
         ctk.CTkLabel(self.tab_auto, text="Colle l'URL de l'offre.", font=("Arial", 14, "italic")).pack(pady=30)
@@ -176,7 +193,7 @@ class JobTrackerApp(ctk.CTk):
         self.search_entry.pack(side="left", padx=5)
 
         ctk.CTkLabel(filter_frame, text="Statut:").pack(side="left", padx=5)
-        self.filter_statut = ctk.CTkComboBox(filter_frame, values=["Tous", "Envoyé", "Relance 1 Faite", "Relance 2 Faite", "Relance impossible", "Entretien", "Refus", "Sans réponse"], width=150)
+        self.filter_statut = ctk.CTkComboBox(filter_frame, values=["Tous", "Envoyé", "Relance 1 Faite", "Relance 2 Faite", "Relance impossible","Attente LinkedIn", "Entretien", "Refus", "Sans réponse"], width=150)
         self.filter_statut.pack(side="left", padx=5)
         self.filter_statut.set("Tous")
 
@@ -212,7 +229,8 @@ class JobTrackerApp(ctk.CTk):
         self.tree.tag_configure('alerte', background='#781c1c') 
         self.tree.tag_configure('ok', background='#2b2b2b')     
         self.tree.tag_configure('mort', background='#4a4a4a')
-        self.tree.tag_configure('victoire', background='#1E8449') 
+        self.tree.tag_configure('victoire', background='#1E8449')
+        self.tree.tag_configure('linkedin', background='#7D6608')
 
         self.action_frame = ctk.CTkFrame(self.tab_db)
         self.action_frame.pack(pady=10, padx=10, fill="x")
@@ -225,7 +243,7 @@ class JobTrackerApp(ctk.CTk):
 
         self.relance_btn = ctk.CTkButton(self.action_frame, text="Appliquer Statut", command=self.update_statut, fg_color="#C0392B")
         self.relance_btn.pack(side="right", padx=10)
-        self.statut_combo = ctk.CTkComboBox(self.action_frame, values=["Envoyé", "Relance 1 Faite", "Relance 2 Faite", "Relance impossible", "Entretien", "Refus", "Sans réponse"], width=160)
+        self.statut_combo = ctk.CTkComboBox(self.action_frame, values=["Envoyé", "Relance 1 Faite", "Relance 2 Faite", "Relance impossible","Attente LinkedIn", "Entretien", "Refus", "Sans réponse"], width=160)
         self.statut_combo.pack(side="right", padx=10)
 
     def create_kpi_card(self, parent, titre, valeur, couleur, col):
@@ -241,7 +259,7 @@ class JobTrackerApp(ctk.CTk):
         aujourdhui_dt = datetime.now().date()
         aujourdhui_str = aujourdhui_dt.strftime("%Y-%m-%d")
         
-        c_jour, r_urgentes, r_bientot, entretiens = 0, 0, 0, 0
+        c_jour, r_urgentes, r_bientot, entretiens, linkedin = 0, 0, 0, 0, 0
 
         for row in rows:
             date_cand = row[5]
@@ -256,6 +274,7 @@ class JobTrackerApp(ctk.CTk):
 
             if date_cand == aujourdhui_str: c_jour += 1
             if st == "Entretien": entretiens += 1
+            if st == "Attente LinkedIn": linkedin += 1
 
             if target:
                 try:
@@ -269,6 +288,7 @@ class JobTrackerApp(ctk.CTk):
         self.kpi_urgentes.configure(text=str(r_urgentes))
         self.kpi_bientot.configure(text=str(r_bientot))
         self.kpi_entretiens.configure(text=str(entretiens))
+        self.kpi_linkedin.configure(text=str(linkedin))
 
     def reset_filters(self):
         self.search_entry.delete(0, 'end')
@@ -353,7 +373,7 @@ class JobTrackerApp(ctk.CTk):
         statut = self.filter_statut.get()
         lieu = self.filter_lieu.get()
         
-        query = "SELECT id, entreprise, poste, type_poste, lieu, date_candidature, statut, date_relance_1, date_relance_2, relance_active FROM candidatures WHERE (entreprise LIKE ? OR poste LIKE ?)"
+        query = "SELECT id, entreprise, poste, type_poste, lieu, date_candidature, statut, date_relance_1, date_relance_2, relance_active,date_linkedin, delai_linkedin FROM candidatures WHERE (entreprise LIKE ? OR poste LIKE ?)"
         params = [recherche, recherche]
         
         if statut != "Tous":
@@ -368,7 +388,7 @@ class JobTrackerApp(ctk.CTk):
         c.execute(query, params)
         rows = c.fetchall()
         
-        c.execute("SELECT id, entreprise, poste, type_poste, lieu, date_candidature, statut, date_relance_1, date_relance_2, relance_active FROM candidatures")
+        c.execute("SELECT id, entreprise, poste, type_poste, lieu, date_candidature, statut, date_relance_1, date_relance_2, relance_active,date_linkedin, delai_linkedin FROM candidatures")
         all_rows = c.fetchall()
         conn.close()
 
@@ -376,10 +396,18 @@ class JobTrackerApp(ctk.CTk):
 
         aujourdhui = datetime.now().strftime("%Y-%m-%d")
         for row in rows:
-            id_cand, ent, poste, type_poste, lieu_cand, date_cand, st, r1, r2, relance_active = row
+            id_cand, ent, poste, type_poste, lieu_cand, date_cand, st, r1, r2, relance_active, date_li, delai_li = row
             tag, action = 'ok', "En cours"
             if st in ["Sans réponse", "Refus"]: tag, action = 'mort', "Terminé"
             elif st == "Entretien": tag, action = 'victoire', "Préparer Entretien"
+            elif st == "Attente LinkedIn":
+                tag = 'linkedin'
+                try:
+                    delai_j = delai_li if delai_li else 30
+                    date_exp = (datetime.strptime(date_li, "%Y-%m-%d") + timedelta(days=delai_j)).strftime("%Y-%m-%d")
+                    action = f"Vérifier LinkedIn (exp. {date_exp})"
+                except:
+                    action = "Vérifier demande LinkedIn"
             elif st == "Relance impossible":
                 try:
                     date_bascule = (datetime.strptime(date_cand, "%Y-%m-%d") + timedelta(days=45)).strftime("%Y-%m-%d")
@@ -408,7 +436,9 @@ class JobTrackerApp(ctk.CTk):
         elif nouveau_statut == "Refus":
             self.popup_refus(cand_id)
             return
-            
+        elif nouveau_statut == "Attente LinkedIn":
+            self.popup_linkedin(cand_id)
+            return
         conn = sqlite3.connect(DB_NAME)
         c = conn.cursor()
         if nouveau_statut == "Relance 1 Faite":
@@ -487,6 +517,65 @@ class JobTrackerApp(ctk.CTk):
             
         ctk.CTkButton(pop, text="Valider le refus", command=save, fg_color="#C0392B").pack(pady=15)
 
+    def popup_linkedin(self, cand_id):
+        conn = sqlite3.connect(DB_NAME)
+        c = conn.cursor()
+        c.execute("SELECT entreprise, contact, linkedin_url, linkedin_message, delai_linkedin FROM candidatures WHERE id=?", (cand_id,))
+        row = c.fetchone()
+        conn.close()
+
+        entreprise = row[0] if row and row[0] else ""
+        contact_actuel = row[1] if row and row[1] else ""
+        url_actuelle = row[2] if row and row[2] else ""
+        msg_actuel = row[3] if row and row[3] else ""
+        delai_actuel = str(row[4]) if row and row[4] else "30"
+
+        pop = ctk.CTkToplevel(self)
+        pop.title(f"Approche Réseau - LinkedIn ({entreprise})")
+        pop.geometry("580x500")
+        pop.grab_set()
+
+        ctk.CTkLabel(pop, text="Nom du contact (Recruteur / Manager) :").pack(pady=(15, 2))
+        e_li_nom = ctk.CTkEntry(pop, width=480, placeholder_text="ex: Prénom Nom - Talent Acquisition")
+        e_li_nom.insert(0, contact_actuel)
+        e_li_nom.pack(pady=5)
+
+        ctk.CTkLabel(pop, text="URL du profil LinkedIn du contact :").pack(pady=(10, 2))
+        e_li_url = ctk.CTkEntry(pop, width=480, placeholder_text="https://www.linkedin.com/in/...")
+        e_li_url.insert(0, url_actuelle)
+        e_li_url.pack(pady=5)
+
+        ctk.CTkLabel(pop, text="Délai avant expiration en jours (30j par défaut, ex: 45j pour les fêtes) :").pack(pady=(10, 2))
+        e_li_delai = ctk.CTkEntry(pop, width=100)
+        e_li_delai.insert(0, delai_actuel)
+        e_li_delai.pack(pady=5)
+
+        ctk.CTkLabel(pop, text="Message préparé (prêt à envoyer dès acceptation) :").pack(pady=(10, 2))
+        e_li_msg = ctk.CTkTextbox(pop, width=480, height=130)
+        e_li_msg.insert("1.0", msg_actuel)
+        e_li_msg.pack(pady=5)
+
+        def save():
+            try:
+                delai_val = int(e_li_delai.get().strip())
+                if delai_val <= 0: delai_val = 30
+            except ValueError:
+                delai_val = 30
+
+            date_li = datetime.now().strftime("%Y-%m-%d")
+            conn = sqlite3.connect(DB_NAME)
+            c = conn.cursor()
+            c.execute('''UPDATE candidatures 
+                        SET statut=?, contact=?, linkedin_url=?, linkedin_message=?, date_linkedin=?, delai_linkedin=? 
+                        WHERE id=?''',
+                    ("Attente LinkedIn", e_li_nom.get().strip(), e_li_url.get().strip(), e_li_msg.get("1.0", "end-1c"), date_li, delai_val, cand_id))
+            conn.commit()
+            conn.close()
+            self.load_data()
+            self.export_excel(silent=True)
+            pop.destroy()
+
+        ctk.CTkButton(pop, text="Enregistrer l'approche LinkedIn", command=save, fg_color="#D4AC0D", text_color="black", font=("Arial", 13, "bold")).pack(pady=15)
     def open_fiche_complete(self):
         selected = self.tree.selection()
         if not selected: return messagebox.showwarning("Sélection", "Clique sur une offre d'abord.")
@@ -497,7 +586,7 @@ class JobTrackerApp(ctk.CTk):
         c.execute('''SELECT entreprise, poste, lieu, type_poste, salaire, avantages, source, contact, url, 
                     remarques, offre_texte, lettre_motivation, date_entretien, details_entretien, motif_refus, statut,
                     date_entretien_2, details_entretien_2, date_entretien_3, details_entretien_3, date_candidature, cv_envoye,
-                    relance_active, delai_relance
+                    relance_active, delai_relance,linkedin_url, linkedin_message, date_linkedin, delai_linkedin
                     FROM candidatures WHERE id=?''', (cand_id,))
         row = c.fetchone()
         conn.close()
@@ -558,7 +647,7 @@ class JobTrackerApp(ctk.CTk):
         e_cont.grid(row=2, column=3, padx=5, pady=5)
 
         ctk.CTkLabel(f_haut, text="Statut:").grid(row=2, column=4, padx=5, pady=5, sticky="e")
-        e_stat = ctk.CTkComboBox(f_haut, values=["Envoyé", "Relance 1 Faite", "Relance 2 Faite", "Relance impossible", "Entretien", "Refus", "Sans réponse"], width=150)
+        e_stat = ctk.CTkComboBox(f_haut, values=["Envoyé", "Relance 1 Faite", "Relance 2 Faite", "Relance impossible", "Attente LinkedIn", "Entretien", "Refus", "Sans réponse"], width=150)
         e_stat.set(row[15] if row[15] else "Envoyé")
         e_stat.grid(row=2, column=5, padx=5, pady=5)
 
@@ -632,6 +721,32 @@ class JobTrackerApp(ctk.CTk):
         e_m_ref.insert("1.0", row[14] or "")
         e_m_ref.grid(row=0, column=4, rowspan=3, padx=5, pady=5)
 
+        f_li = ctk.CTkFrame(scroll)
+        f_li.pack(fill="x", pady=5, padx=10)
+
+        ctk.CTkLabel(f_li, text="Profil LinkedIn:", font=("Arial", 12, "bold")).grid(row=0, column=0, padx=5, pady=5, sticky="e")
+        e_li_url_f = ctk.CTkEntry(f_li, width=450)
+        e_li_url_f.insert(0, row[24] or "")
+        e_li_url_f.grid(row=0, column=1, padx=5, pady=5, sticky="w")
+
+        def ouvrir_li():
+            lien = e_li_url_f.get().strip()
+            if not lien: return messagebox.showwarning("Lien manquant", "Aucun profil LinkedIn enregistré.")
+            if not lien.startswith(("http://", "https://")): lien = "https://" + lien
+            webbrowser.open(lien)
+
+        ctk.CTkButton(f_li, text="Ouvrir LinkedIn", command=ouvrir_li, fg_color="#0077B5", width=130).grid(row=0, column=2, padx=5, pady=5)
+
+        ctk.CTkLabel(f_li, text="Délai LI (j):").grid(row=0, column=3, padx=5, pady=5, sticky="e")
+        e_li_delai_f = ctk.CTkEntry(f_li, width=60)
+        e_li_delai_f.insert(0, str(row[27] if row[27] is not None else 30))
+        e_li_delai_f.grid(row=0, column=4, padx=5, pady=5, sticky="w")
+
+        ctk.CTkLabel(f_li, text="Message LinkedIn:").grid(row=1, column=0, padx=5, pady=5, sticky="ne")
+        e_li_msg_f = ctk.CTkTextbox(f_li, width=750, height=70)
+        e_li_msg_f.insert("1.0", row[25] or "")
+        e_li_msg_f.grid(row=1, column=1, columnspan=4, padx=5, pady=5, sticky="w")
+
         ctk.CTkLabel(scroll, text="Lettre de motivation :").pack(anchor="w", padx=10)
         e_lettre = ctk.CTkTextbox(scroll, width=1000, height=150)
         e_lettre.insert("1.0", row[11] or "")
@@ -649,6 +764,11 @@ class JobTrackerApp(ctk.CTk):
                 if delai_val <= 0: delai_val = 15
             except ValueError:
                 delai_val = 15
+            try:
+                li_delai_val = int(e_li_delai_f.get().strip())
+                if li_delai_val <= 0: li_delai_val = 30
+            except ValueError:
+                li_delai_val = 30
 
             nouvelle_date_cand = e_date_cand.get().strip()
             conn = sqlite3.connect(DB_NAME)
@@ -657,12 +777,12 @@ class JobTrackerApp(ctk.CTk):
                         source=?, contact=?, url=?, statut=?, date_candidature=?, cv_envoye=?, relance_active=?, delai_relance=?,
                         remarques=?, offre_texte=?, lettre_motivation=?, 
                         date_entretien=?, details_entretien=?, motif_refus=?,
-                        date_entretien_2=?, details_entretien_2=?, date_entretien_3=?, details_entretien_3=? WHERE id=?''', 
+                        date_entretien_2=?, details_entretien_2=?, date_entretien_3=?, details_entretien_3=?,linkedin_url=?, linkedin_message=?, delai_linkedin=? WHERE id=?''', 
                     (e_ent.get(), e_poste.get(), e_lieu.get(), e_type.get(), e_sal.get(), e_av.get(), 
                     e_src.get(), e_cont.get(), e_url.get().strip(), e_stat.get(), nouvelle_date_cand, e_cv.get(), rel_act, delai_val,
                     e_rem.get("1.0", "end-1c"), e_offre.get("1.0", "end-1c"), 
                     e_lettre.get("1.0", "end-1c"), e_d_ent1.get(), e_det_ent1.get(), e_m_ref.get("1.0", "end-1c"),
-                    e_d_ent2.get(), e_det_ent2.get(), e_d_ent3.get(), e_det_ent3.get(), cand_id))
+                    e_d_ent2.get(), e_det_ent2.get(), e_d_ent3.get(), e_det_ent3.get(), e_li_url_f.get().strip(), e_li_msg_f.get("1.0", "end-1c"), li_delai_val, cand_id))
 
             # Recalcul automatique de date_relance_1 si l'offre est encore en "Envoyé"
             if e_stat.get() == "Envoyé":
