@@ -49,7 +49,9 @@ class JobTrackerApp(ctk.CTk):
             "details_entretien": "TEXT", "motif_refus": "TEXT",
             "date_entretien_2": "TEXT", "details_entretien_2": "TEXT",
             "date_entretien_3": "TEXT", "details_entretien_3": "TEXT",
-            "cv_envoye": "TEXT"
+            "cv_envoye": "TEXT",
+            "relance_active": "INTEGER",
+            "delai_relance": "INTEGER"
         }
         for col_name, col_type in colonnes_a_verifier.items():
             if col_name not in colonnes_existantes:
@@ -57,6 +59,8 @@ class JobTrackerApp(ctk.CTk):
 
         # Remplissage rétroactif par défaut pour les anciennes candidatures
         c.execute("UPDATE candidatures SET cv_envoye = 'CV Hybride' WHERE cv_envoye IS NULL OR cv_envoye = ''")
+        c.execute("UPDATE candidatures SET relance_active = 1 WHERE relance_active IS NULL")
+        c.execute("UPDATE candidatures SET delai_relance = 15 WHERE delai_relance IS NULL")
         conn.commit()
         conn.close()
 
@@ -134,6 +138,15 @@ class JobTrackerApp(ctk.CTk):
         self.cv_combo = ctk.CTkComboBox(form_frame, values=["CV Hybride", "CV Business", "CV Tech", "Autre"], width=200)
         self.cv_combo.grid(row=3, column=1, padx=5, pady=5)
         self.cv_combo.set("")
+
+        self.relance_active_var = ctk.IntVar(value=1)
+        self.relance_checkbox = ctk.CTkCheckBox(form_frame, text="Relances actives", variable=self.relance_active_var)
+        self.relance_checkbox.grid(row=3, column=2, columnspan=2, padx=5, pady=5, sticky="w")
+
+        ctk.CTkLabel(form_frame, text="Délai (j):").grid(row=3, column=4, padx=5, pady=5, sticky="e")
+        self.delai_entry = ctk.CTkEntry(form_frame, width=80)
+        self.delai_entry.insert(0, "15")
+        self.delai_entry.grid(row=3, column=5, padx=5, pady=5, sticky="w")
 
         ctk.CTkLabel(form_frame, text="Remarques:").grid(row=4, column=0, padx=5, pady=5, sticky="ne")
         self.remarques_textbox = ctk.CTkTextbox(form_frame, width=800, height=40)
@@ -231,13 +244,14 @@ class JobTrackerApp(ctk.CTk):
             st = row[6]
             r1 = row[7]
             r2 = row[8]
+            relance_active = row[9]
+            target = None
+            if relance_active:
+                if st == "Envoyé" and r1: target = r1
+                elif st == "Relance 1 Faite" and r2: target = r2
 
             if date_cand == aujourdhui_str: c_jour += 1
             if st == "Entretien": entretiens += 1
-
-            target = None
-            if st == "Envoyé" and r1: target = r1
-            elif st == "Relance 1 Faite" and r2: target = r2
 
             if target:
                 try:
@@ -293,15 +307,22 @@ class JobTrackerApp(ctk.CTk):
         if not all([ent, poste, type_poste, source, cv]):
             return messagebox.showwarning("Attention", "Entreprise, poste, type de contrat, source et CV envoyé sont obligatoires.")
         
+        relance_active = self.relance_active_var.get()
+        try:
+            delai = int(self.delai_entry.get().strip())
+            if delai <= 0: delai = 15
+        except ValueError:
+            delai = 15
+
         date_cand = datetime.now().strftime("%Y-%m-%d")
-        date_r1 = (datetime.now() + timedelta(days=15)).strftime("%Y-%m-%d")
+        date_r1 = (datetime.now() + timedelta(days=delai)).strftime("%Y-%m-%d") if relance_active else None
         
         conn = sqlite3.connect(DB_NAME)
         c = conn.cursor()
         c.execute('''INSERT INTO candidatures 
-                    (entreprise, poste, lieu, type_poste, salaire, avantages, source, url, date_candidature, statut, date_relance_1, contact, remarques, offre_texte, lettre_motivation, cv_envoye)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''', 
-                (ent, poste, self.lieu_combo.get(), self.type_combo.get(), self.salaire_entry.get(), self.avantages_entry.get(), self.source_combo.get(), self.url_manuel_entry.get(), date_cand, "Envoyé", date_r1, self.contact_entry.get(), self.remarques_textbox.get("1.0", "end-1c"), self.offre_texte_textbox.get("1.0", "end-1c"), self.lettre_textbox.get("1.0", "end-1c"), self.cv_combo.get()))
+                    (entreprise, poste, lieu, type_poste, salaire, avantages, source, url, date_candidature, statut, date_relance_1, contact, remarques, offre_texte, lettre_motivation, cv_envoye, relance_active, delai_relance)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''', 
+                (ent, poste, self.lieu_combo.get(), type_poste, self.salaire_entry.get(), self.avantages_entry.get(), source, self.url_manuel_entry.get(), date_cand, "Envoyé", date_r1, self.contact_entry.get(), self.remarques_textbox.get("1.0", "end-1c"), self.offre_texte_textbox.get("1.0", "end-1c"), self.lettre_textbox.get("1.0", "end-1c"), cv, relance_active, delai))
         conn.commit()
         conn.close()
         
@@ -312,6 +333,9 @@ class JobTrackerApp(ctk.CTk):
         self.cv_combo.set("")
         self.type_combo.set("")
         self.source_combo.set("")
+        self.relance_active_var.set(1)
+        self.delai_entry.delete(0, 'end')
+        self.delai_entry.insert(0, "15")
         
         self.load_data()
         self.export_excel(silent=True)
@@ -325,7 +349,7 @@ class JobTrackerApp(ctk.CTk):
         statut = self.filter_statut.get()
         lieu = self.filter_lieu.get()
         
-        query = "SELECT id, entreprise, poste, type_poste, lieu, date_candidature, statut, date_relance_1, date_relance_2 FROM candidatures WHERE (entreprise LIKE ? OR poste LIKE ?)"
+        query = "SELECT id, entreprise, poste, type_poste, lieu, date_candidature, statut, date_relance_1, date_relance_2, relance_active FROM candidatures WHERE (entreprise LIKE ? OR poste LIKE ?)"
         params = [recherche, recherche]
         
         if statut != "Tous":
@@ -340,7 +364,7 @@ class JobTrackerApp(ctk.CTk):
         c.execute(query, params)
         rows = c.fetchall()
         
-        c.execute("SELECT id, entreprise, poste, type_poste, lieu, date_candidature, statut, date_relance_1, date_relance_2 FROM candidatures")
+        c.execute("SELECT id, entreprise, poste, type_poste, lieu, date_candidature, statut, date_relance_1, date_relance_2, relance_active FROM candidatures")
         all_rows = c.fetchall()
         conn.close()
 
@@ -348,13 +372,15 @@ class JobTrackerApp(ctk.CTk):
 
         aujourdhui = datetime.now().strftime("%Y-%m-%d")
         for row in rows:
-            id_cand, ent, poste, type_poste, lieu_cand, date_cand, st, r1, r2 = row
+            id_cand, ent, poste, type_poste, lieu_cand, date_cand, st, r1, r2, relance_active = row
             tag, action = 'ok', "En cours"
             if st in ["Sans réponse", "Refus"]: tag, action = 'mort', "Terminé"
             elif st == "Entretien": tag, action = 'victoire', "Préparer Entretien"
+            elif not relance_active:
+                action = "Relances désactivées"
             elif st == "Envoyé":
-                action = f"Relance 1 le {r1}"
-                if aujourdhui >= (r1 or ""): tag = 'alerte'
+                action = f"Relance 1 le {r1}" if r1 else "En attente"
+                if r1 and aujourdhui >= r1: tag = 'alerte'
             elif st == "Relance 1 Faite":
                 action = f"Relance 2 le {r2}" if r2 else "En attente"
                 if r2 and aujourdhui >= r2: tag = 'alerte'
@@ -376,7 +402,11 @@ class JobTrackerApp(ctk.CTk):
         conn = sqlite3.connect(DB_NAME)
         c = conn.cursor()
         if nouveau_statut == "Relance 1 Faite":
-            date_r2 = (datetime.now() + timedelta(days=15)).strftime("%Y-%m-%d")
+            c.execute("SELECT relance_active, delai_relance FROM candidatures WHERE id=?", (cand_id,))
+            res = c.fetchone()
+            relance_active = res[0] if res and res[0] is not None else 1
+            delai = res[1] if res and res[1] else 15
+            date_r2 = (datetime.now() + timedelta(days=delai)).strftime("%Y-%m-%d") if relance_active else None
             c.execute("UPDATE candidatures SET statut=?, date_relance_2=? WHERE id=?", (nouveau_statut, date_r2, cand_id))
         else:
             c.execute("UPDATE candidatures SET statut=? WHERE id=?", (nouveau_statut, cand_id))
@@ -409,10 +439,10 @@ class JobTrackerApp(ctk.CTk):
             etape = combo_etape.get()
             if "1er" in etape:
                 c.execute("UPDATE candidatures SET statut=?, date_entretien=?, details_entretien=? WHERE id=?", 
-                          ("Entretien", e_date.get(), e_details.get("1.0", "end-1c"), cand_id))
+                        ("Entretien", e_date.get(), e_details.get("1.0", "end-1c"), cand_id))
             elif "2ème" in etape:
                 c.execute("UPDATE candidatures SET statut=?, date_entretien_2=?, details_entretien_2=? WHERE id=?", 
-                          ("Entretien", e_date.get(), e_details.get("1.0", "end-1c"), cand_id))
+                        ("Entretien", e_date.get(), e_details.get("1.0", "end-1c"), cand_id))
             else:
                 c.execute("UPDATE candidatures SET statut=?, date_entretien_3=?, details_entretien_3=? WHERE id=?", 
                         ("Entretien", e_date.get(), e_details.get("1.0", "end-1c"), cand_id))
@@ -456,7 +486,8 @@ class JobTrackerApp(ctk.CTk):
         c = conn.cursor()
         c.execute('''SELECT entreprise, poste, lieu, type_poste, salaire, avantages, source, contact, url, 
                     remarques, offre_texte, lettre_motivation, date_entretien, details_entretien, motif_refus, statut,
-                    date_entretien_2, details_entretien_2, date_entretien_3, details_entretien_3, date_candidature, cv_envoye
+                    date_entretien_2, details_entretien_2, date_entretien_3, details_entretien_3, date_candidature, cv_envoye,
+                    relance_active, delai_relance
                     FROM candidatures WHERE id=?''', (cand_id,))
         row = c.fetchone()
         conn.close()
@@ -546,6 +577,14 @@ class JobTrackerApp(ctk.CTk):
         e_cv.set(row[21] if row[21] else "CV Hybride")
         e_cv.grid(row=4, column=3, padx=5, pady=5, sticky="w")
 
+        e_relance_var = ctk.IntVar(value=row[22] if row[22] is not None else 1)
+        ctk.CTkCheckBox(f_haut, text="Relances actives", variable=e_relance_var).grid(row=5, column=0, columnspan=2, padx=5, pady=5, sticky="w")
+
+        ctk.CTkLabel(f_haut, text="Délai relance (j):").grid(row=5, column=2, padx=5, pady=5, sticky="e")
+        e_delai = ctk.CTkEntry(f_haut, width=80)
+        e_delai.insert(0, str(row[23] if row[23] is not None else 15))
+        e_delai.grid(row=5, column=3, padx=5, pady=5, sticky="w")
+
         ctk.CTkLabel(scroll, text="Remarques :").pack(anchor="w", padx=10, pady=(10,0))
         e_rem = ctk.CTkTextbox(scroll, width=1000, height=60)
         e_rem.insert("1.0", row[9] or "")
@@ -594,16 +633,39 @@ class JobTrackerApp(ctk.CTk):
         e_offre.pack(padx=10, pady=5)
 
         def save_mods():
+            rel_act = e_relance_var.get()
+            try:
+                delai_val = int(e_delai.get().strip())
+                if delai_val <= 0: delai_val = 15
+            except ValueError:
+                delai_val = 15
+
+            nouvelle_date_cand = e_date_cand.get().strip()
             conn = sqlite3.connect(DB_NAME)
             c = conn.cursor()
             c.execute('''UPDATE candidatures SET entreprise=?, poste=?, lieu=?, type_poste=?, salaire=?, avantages=?, 
-                        source=?, contact=?, url=?, statut=?, date_candidature=?, cv_envoye=?, remarques=?, offre_texte=?, lettre_motivation=?, 
-                        date_entretien=?, details_entretien=?, motif_refus=?,
-                        date_entretien_2=?, details_entretien_2=?, date_entretien_3=?, details_entretien_3=? WHERE id=?''', 
-                    (e_ent.get(), e_poste.get(), e_lieu.get(), e_type.get(), e_sal.get(), e_av.get(), 
-                    e_src.get(), e_cont.get(), e_url.get().strip(), e_stat.get(), e_date_cand.get().strip(), e_cv.get(), e_rem.get("1.0", "end-1c"), e_offre.get("1.0", "end-1c"), 
-                    e_lettre.get("1.0", "end-1c"), e_d_ent1.get(), e_det_ent1.get(), e_m_ref.get("1.0", "end-1c"),
-                    e_d_ent2.get(), e_det_ent2.get(), e_d_ent3.get(), e_det_ent3.get(), cand_id))
+                         source=?, contact=?, url=?, statut=?, date_candidature=?, cv_envoye=?, relance_active=?, delai_relance=?,
+                         remarques=?, offre_texte=?, lettre_motivation=?, 
+                         date_entretien=?, details_entretien=?, motif_refus=?,
+                         date_entretien_2=?, details_entretien_2=?, date_entretien_3=?, details_entretien_3=? WHERE id=?''', 
+                      (e_ent.get(), e_poste.get(), e_lieu.get(), e_type.get(), e_sal.get(), e_av.get(), 
+                       e_src.get(), e_cont.get(), e_url.get().strip(), e_stat.get(), nouvelle_date_cand, e_cv.get(), rel_act, delai_val,
+                       e_rem.get("1.0", "end-1c"), e_offre.get("1.0", "end-1c"), 
+                       e_lettre.get("1.0", "end-1c"), e_d_ent1.get(), e_det_ent1.get(), e_m_ref.get("1.0", "end-1c"),
+                       e_d_ent2.get(), e_det_ent2.get(), e_d_ent3.get(), e_det_ent3.get(), cand_id))
+
+            # Recalcul automatique de date_relance_1 si l'offre est encore en "Envoyé"
+            if e_stat.get() == "Envoyé":
+                if rel_act:
+                    try:
+                        dt_cand = datetime.strptime(nouvelle_date_cand, "%Y-%m-%d")
+                        new_r1 = (dt_cand + timedelta(days=delai_val)).strftime("%Y-%m-%d")
+                        c.execute("UPDATE candidatures SET date_relance_1=? WHERE id=?", (new_r1, cand_id))
+                    except ValueError:
+                        pass
+                else:
+                    c.execute("UPDATE candidatures SET date_relance_1=NULL WHERE id=?", (cand_id,))
+
             conn.commit()
             conn.close()
             self.load_data()
