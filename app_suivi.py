@@ -61,6 +61,10 @@ class JobTrackerApp(ctk.CTk):
         c.execute("UPDATE candidatures SET cv_envoye = 'CV Hybride' WHERE cv_envoye IS NULL OR cv_envoye = ''")
         c.execute("UPDATE candidatures SET relance_active = 1 WHERE relance_active IS NULL")
         c.execute("UPDATE candidatures SET delai_relance = 15 WHERE delai_relance IS NULL")
+
+        # Bascule automatique en "Sans réponse" après 45 jours pour les relances impossibles
+        date_limite = (datetime.now() - timedelta(days=45)).strftime("%Y-%m-%d")
+        c.execute("UPDATE candidatures SET statut = 'Sans réponse' WHERE statut = 'Relance impossible' AND date_candidature <= ?", (date_limite,))
         conn.commit()
         conn.close()
 
@@ -172,7 +176,7 @@ class JobTrackerApp(ctk.CTk):
         self.search_entry.pack(side="left", padx=5)
 
         ctk.CTkLabel(filter_frame, text="Statut:").pack(side="left", padx=5)
-        self.filter_statut = ctk.CTkComboBox(filter_frame, values=["Tous", "Envoyé", "Relance 1 Faite", "Relance 2 Faite", "Entretien", "Refus", "Sans réponse"], width=130)
+        self.filter_statut = ctk.CTkComboBox(filter_frame, values=["Tous", "Envoyé", "Relance 1 Faite", "Relance 2 Faite", "Relance impossible", "Entretien", "Refus", "Sans réponse"], width=150)
         self.filter_statut.pack(side="left", padx=5)
         self.filter_statut.set("Tous")
 
@@ -221,7 +225,7 @@ class JobTrackerApp(ctk.CTk):
 
         self.relance_btn = ctk.CTkButton(self.action_frame, text="Appliquer Statut", command=self.update_statut, fg_color="#C0392B")
         self.relance_btn.pack(side="right", padx=10)
-        self.statut_combo = ctk.CTkComboBox(self.action_frame, values=["Envoyé", "Relance 1 Faite", "Relance 2 Faite", "Entretien", "Refus", "Sans réponse"])
+        self.statut_combo = ctk.CTkComboBox(self.action_frame, values=["Envoyé", "Relance 1 Faite", "Relance 2 Faite", "Relance impossible", "Entretien", "Refus", "Sans réponse"], width=160)
         self.statut_combo.pack(side="right", padx=10)
 
     def create_kpi_card(self, parent, titre, valeur, couleur, col):
@@ -376,6 +380,12 @@ class JobTrackerApp(ctk.CTk):
             tag, action = 'ok', "En cours"
             if st in ["Sans réponse", "Refus"]: tag, action = 'mort', "Terminé"
             elif st == "Entretien": tag, action = 'victoire', "Préparer Entretien"
+            elif st == "Relance impossible":
+                try:
+                    date_bascule = (datetime.strptime(date_cand, "%Y-%m-%d") + timedelta(days=45)).strftime("%Y-%m-%d")
+                    action = f"Bascule Sans réponse le {date_bascule}"
+                except:
+                    action = "Attente (45j)"
             elif not relance_active:
                 action = "Relances désactivées"
             elif st == "Envoyé":
@@ -548,7 +558,7 @@ class JobTrackerApp(ctk.CTk):
         e_cont.grid(row=2, column=3, padx=5, pady=5)
 
         ctk.CTkLabel(f_haut, text="Statut:").grid(row=2, column=4, padx=5, pady=5, sticky="e")
-        e_stat = ctk.CTkComboBox(f_haut, values=["Envoyé", "Relance 1 Faite", "Relance 2 Faite", "Entretien", "Refus", "Sans réponse"], width=150)
+        e_stat = ctk.CTkComboBox(f_haut, values=["Envoyé", "Relance 1 Faite", "Relance 2 Faite", "Relance impossible", "Entretien", "Refus", "Sans réponse"], width=150)
         e_stat.set(row[15] if row[15] else "Envoyé")
         e_stat.grid(row=2, column=5, padx=5, pady=5)
 
@@ -644,15 +654,15 @@ class JobTrackerApp(ctk.CTk):
             conn = sqlite3.connect(DB_NAME)
             c = conn.cursor()
             c.execute('''UPDATE candidatures SET entreprise=?, poste=?, lieu=?, type_poste=?, salaire=?, avantages=?, 
-                         source=?, contact=?, url=?, statut=?, date_candidature=?, cv_envoye=?, relance_active=?, delai_relance=?,
-                         remarques=?, offre_texte=?, lettre_motivation=?, 
-                         date_entretien=?, details_entretien=?, motif_refus=?,
-                         date_entretien_2=?, details_entretien_2=?, date_entretien_3=?, details_entretien_3=? WHERE id=?''', 
-                      (e_ent.get(), e_poste.get(), e_lieu.get(), e_type.get(), e_sal.get(), e_av.get(), 
-                       e_src.get(), e_cont.get(), e_url.get().strip(), e_stat.get(), nouvelle_date_cand, e_cv.get(), rel_act, delai_val,
-                       e_rem.get("1.0", "end-1c"), e_offre.get("1.0", "end-1c"), 
-                       e_lettre.get("1.0", "end-1c"), e_d_ent1.get(), e_det_ent1.get(), e_m_ref.get("1.0", "end-1c"),
-                       e_d_ent2.get(), e_det_ent2.get(), e_d_ent3.get(), e_det_ent3.get(), cand_id))
+                        source=?, contact=?, url=?, statut=?, date_candidature=?, cv_envoye=?, relance_active=?, delai_relance=?,
+                        remarques=?, offre_texte=?, lettre_motivation=?, 
+                        date_entretien=?, details_entretien=?, motif_refus=?,
+                        date_entretien_2=?, details_entretien_2=?, date_entretien_3=?, details_entretien_3=? WHERE id=?''', 
+                    (e_ent.get(), e_poste.get(), e_lieu.get(), e_type.get(), e_sal.get(), e_av.get(), 
+                    e_src.get(), e_cont.get(), e_url.get().strip(), e_stat.get(), nouvelle_date_cand, e_cv.get(), rel_act, delai_val,
+                    e_rem.get("1.0", "end-1c"), e_offre.get("1.0", "end-1c"), 
+                    e_lettre.get("1.0", "end-1c"), e_d_ent1.get(), e_det_ent1.get(), e_m_ref.get("1.0", "end-1c"),
+                    e_d_ent2.get(), e_det_ent2.get(), e_d_ent3.get(), e_det_ent3.get(), cand_id))
 
             # Recalcul automatique de date_relance_1 si l'offre est encore en "Envoyé"
             if e_stat.get() == "Envoyé":

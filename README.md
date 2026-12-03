@@ -29,7 +29,7 @@ Concevoir un outil local et autonome pour centraliser, piloter et analyser une r
 
 ### v1.2: Gestion Avancée des Relances & Réseau (LinkedIn)
 - [X] Option par annonce pour désactiver les relances ou personnaliser le délai de relance.
-- [ ] Nouveau statut *"Relance impossible / contact introuvable"* avec bascule automatique en *"Sans réponse"* après 1 mois et demi d'inactivité.
+- [X] Nouveau statut *"Relance impossible / contact introuvable"* avec bascule automatique en *"Sans réponse"* après 1 mois et demi d'inactivité.
 - [ ] Module **Approche Réseau (LinkedIn)** : fenêtre dédiée lors d'une demande de connexion (profil du contact, message préparé) + nouvel indicateur jaune sur le Dashboard pour vérifier les demandes acceptées.
 
 ### v2.0: Refonte Architecture, Paramètres & Scraping
